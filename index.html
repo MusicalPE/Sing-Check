@@ -260,8 +260,6 @@ C4:1 C4:1 G4:1 G4:1 | A4:1 A4:1 G4:2 | F4:1 F4:1 E4:1 E4:1 | D4:1 D4:1 C4:2
 <footer>노래첵! Sing-Check · 만든 사람 음악적체육인</footer>
 </div>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script>
 (function(){
 const $=s=>document.querySelector(s);
@@ -309,12 +307,22 @@ function refreshScore(){
 
 /* ---------- PDF ---------- */
 let pageBlobs=[], sample=null, imgLimits=null, readCtl=null;
-if(window.pdfjsLib){ try{ pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js' }catch(e){} }
+// PDF.js는 Claude에서 열 때만 불러옴 (GitHub 판은 PDF 칸이 없어서 안 불러옴)
+const PDFJS='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+let pdfReady=null;
+function loadPdfJs(){ if(pdfReady) return pdfReady;
+  const add=src=>new Promise((ok,no)=>{ const s=document.createElement('script'); s.src=src; s.onload=ok; s.onerror=no; document.head.appendChild(s) });
+  pdfReady=add(PDFJS+'pdf.worker.min.js').then(()=>add(PDFJS+'pdf.min.js'))
+    .then(()=>{ try{ pdfjsLib.GlobalWorkerOptions.workerSrc=PDFJS+'pdf.worker.min.js' }catch(e){} })
+    .catch(()=>{ pdfReady=null });
+  return pdfReady }
+if(window.claude&&window.claude.use) loadPdfJs();
 $('#pdfIn').addEventListener('change',async e=>{
   const f=e.target.files[0]; if(!f) return;
   const st=$('#pdfStatus'); st.className='status'; st.textContent='PDF를 여는 중…';
   pageBlobs=[]; const th=$('#thumbs'); th.innerHTML=''; th.hidden=true;
   try{
+    await loadPdfJs();
     if(!window.pdfjsLib) throw new Error('nolib');
     const doc=await pdfjsLib.getDocument({data:new Uint8Array(await f.arrayBuffer())}).promise;
     const max=Math.min(doc.numPages,10);
@@ -397,10 +405,11 @@ const rmsOf=(x,o,W)=>{let s=0;for(let j=0;j<W;j++)s+=x[o+j]*x[o+j];return Math.s
 
 /* ---------- 비교 ---------- */
 function median(a){const s=[...a].sort((p,q)=>p-q),n=s.length;return n?(n%2?s[(n-1)/2]:(s[n/2-1]+s[n/2])/2):NaN}
-function dtw(P,T,shift){
+function dtw(P,T,shift,adj){
   const N=P.length,M=T.length,INF=1e12,D=new Float64Array(N*M).fill(INF),B=new Uint8Array(N*M),SKIP=3;
-  const cost=(i,j)=>Math.min(Math.abs(P[i]-T[j]-shift),4);
-  D[0]=cost(0,0);
+  const cost=(i,j)=>Math.min(Math.abs(P[i]-(adj?adj[i]:0)-T[j]-shift),4);
+  // 첫 몇 음을 건너뛰고 시작해도 되게 (녹음이 늦게 시작한 경우)
+  for(let j=0;j<Math.min(4,M);j++) D[j]=cost(0,j)+SKIP*j;
   for(let i=1;i<N;i++){ const r=i*M,p=(i-1)*M;
     for(let j=0;j<M;j++){ let best=D[p+j],b=0;
       if(j>=1&&D[p+j-1]<best){best=D[p+j-1];b=1}
@@ -426,8 +435,21 @@ function analyze(frames,isDemo){
   const G=[]; sungNotes.forEach((n,j)=>{ const L=G[G.length-1]; if(L&&L.midi===n.midi) L.idx.push(j); else G.push({midi:n.midi,idx:[j]}) });
   const T=G.map(gp=>gp.midi+tr);
   const mode=document.querySelector('input[name=mode]:checked').value;
-  const shifts=mode==='abs'?[-24,-12,0,12]:Array.from({length:25},(_,k)=>k-12);
+  // 부른 높이와 악보 높이의 차이를 어림 (반음 단위)
+  const s0=Math.round(median(P)-median(sungNotes.map(n=>n.midi+tr)));
+  const shifts=mode==='abs'?[-24,-12,0,12]:[s0-2,s0-1,s0,s0+1,s0+2];
   let best=null; for(const s of shifts){const r=dtw(P,T,s); if(!best||r.score<best.score){best={...r,shift:s}}}
+  // 악보와 다른 조로 부른 것 같으면 알려 줌
+  let keyHint=0;
+  if(mode==='abs'&&((s0%12)+12)%12!==0){ const r=dtw(P,T,s0); if(r.score<best.score*0.6) keyHint=s0-12*Math.round(s0/12) }
+  // 2차 맞추기: 점점 떨어지거나 올라간 흐름을 빼고 다시 맞춰서, 반음 가까이 떨어져도 옆 음과 헷갈리지 않게 함
+  const driftCurve=r=>{ const L=P.length, v=new Float64Array(L), out=new Float64Array(L);
+    for(let i=0;i<L;i++) v[i]=Math.max(-1,Math.min(1,P[i]-T[r.owner[i]]-r.shift));
+    const W=Math.max(30,Math.floor(L*0.12)), step=Math.max(1,Math.floor(W/6)), xs=[], ys=[];
+    for(let i=0;i<L;i+=step){ xs.push(i); ys.push(median(Array.prototype.slice.call(v,Math.max(0,i-W),Math.min(L,i+W+1)))) }
+    for(let i=0,k=0;i<L;i++){ while(k+1<xs.length&&xs[k+1]<=i) k++; out[i]=k+1<xs.length?ys[k]+(ys[k+1]-ys[k])*(i-xs[k])/(xs[k+1]-xs[k]):ys[k] }
+    return out };
+  for(let pass=0;pass<2;pass++){ const r=dtw(P,T,best.shift,driftCurve(best)); best={...r,shift:best.shift} }
   const gf=G.map(()=>[]); best.owner.forEach((j,i)=>gf[j].push(i));
   const per=sungNotes.map(()=>[]);
   G.forEach((gp,gi)=>{ const fr=gf[gi]; if(gi>best.last||!fr.length) return;
@@ -448,7 +470,7 @@ function analyze(frames,isDemo){
     return {n,tgt,cents:(median(use.map(i=>P[i]))-tgt)*100,idx:g} });
   let ref=0;
   if(mode==='rel'){ const first=res.filter(r=>r.cents!=null).slice(0,3).map(r=>r.cents); ref=first.length?first.reduce((a,b)=>a+b,0)/first.length:0; res.forEach(r=>{if(r.cents!=null) r.cents-=ref}) }
-  render({res,P,shift:best.shift+tr,oct:best.shift,tr,mode,ref});
+  render({res,P,shift:best.shift+tr,oct:best.shift,tr,mode,ref,keyHint});
 }
 let TOL=25; try{ const t=+localStorage.getItem('pk-tol'); if([15,25,35].includes(t)) TOL=t }catch(e){}
 function cls(c){ if(c==null) return 'none'; const a=Math.abs(c); if(a>TOL*2) return 'bad'; if(a<=TOL) return 'good'; return c<0?'flat':'sharp' }
@@ -461,12 +483,16 @@ function showMsg(t){ $('#say').textContent=t; $('#verdict').innerHTML=''; $('#no
 function render(R){
   lastRender=R; const {res}=R; const ok=res.filter(r=>r.cents!=null);
   const n=ok.length, good=ok.filter(r=>Math.abs(r.cents)<=TOL).length, flat=ok.filter(r=>r.cents<-TOL).length, sharp=ok.filter(r=>r.cents>TOL).length;
-  const mean=n?ok.reduce((a,r)=>a+r.cents,0)/n:0;
+  // 흐름 계산에는 2반음 넘게 엇나간 음(잘못 잡힌 소리)은 빼고 씀
+  const rk=ok.filter(r=>Math.abs(r.cents)<=200), m2=rk.length;
+  const mean=m2?rk.reduce((a,r)=>a+r.cents,0)/m2:0;
   // 흐름: 음 순서에 대한 기울기
-  let drift=0; if(n>=4){ const xs=ok.map(r=>res.indexOf(r)), ys=ok.map(r=>r.cents); const mx=xs.reduce((a,b)=>a+b)/n,my=ys.reduce((a,b)=>a+b)/n; let sxy=0,sxx=0; xs.forEach((x,i)=>{sxy+=(x-mx)*(ys[i]-my);sxx+=(x-mx)*(x-mx)}); const sl=sxx?sxy/sxx:0; drift=sl*(xs[n-1]-xs[0]); R.reg={sl,b:my-sl*mx} }
-  const q=Math.max(1,Math.floor(n/4)); const head=ok.slice(0,q).reduce((a,r)=>a+r.cents,0)/q, tail=ok.slice(-q).reduce((a,r)=>a+r.cents,0)/q;
+  let drift=0; R.reg=null; if(m2>=4){ const xs=rk.map(r=>res.indexOf(r)), ys=rk.map(r=>r.cents); const mx=xs.reduce((a,b)=>a+b)/m2,my=ys.reduce((a,b)=>a+b)/m2; let sxy=0,sxx=0; xs.forEach((x,i)=>{sxy+=(x-mx)*(ys[i]-my);sxx+=(x-mx)*(x-mx)}); const sl=sxx?sxy/sxx:0; drift=sl*(xs[m2-1]-xs[0]); R.reg={sl,b:my-sl*mx} }
+  const q=Math.max(1,Math.floor(m2/4)); const head=m2?rk.slice(0,q).reduce((a,r)=>a+r.cents,0)/q:0, tail=m2?rk.slice(-q).reduce((a,r)=>a+r.cents,0)/q:0;
   let say;
-  if(drift<-TOL) say='뒤로 갈수록 음정이 점점 떨어졌어요. 처음보다 끝이 약 '+Math.round(-drift)+'센트 낮아요.';
+  if(R.keyHint){ const k=R.keyHint, nt=(R.tr||0)+k;
+    say='악보보다 약 '+Math.abs(k)+'반음 '+(k>0?'높게':'낮게')+' 부른 것 같아요. 비교 기준을 "처음 부른 음 기준"으로 바꾸거나, 조옮김에 '+nt+'을 넣고 다시 확인해 보세요.' }
+  else if(drift<-TOL) say='뒤로 갈수록 음정이 점점 떨어졌어요. 처음보다 끝이 약 '+Math.round(-drift)+'센트 낮아요.';
   else if(drift>TOL) say='뒤로 갈수록 음정이 점점 올라갔어요. 처음보다 끝이 약 '+Math.round(drift)+'센트 높아요.';
   else if(mean<-TOL) say='처음부터 끝까지 전체적으로 약 '+Math.round(-mean)+'센트 낮게 불렀어요.';
   else if(mean>TOL) say='처음부터 끝까지 전체적으로 약 '+Math.round(mean)+'센트 높게 불렀어요.';
@@ -526,7 +552,10 @@ async function openMic(ec){
     return {stream,c,an,buf:new Float32Array(2048),frames:[],t0:c.currentTime,raf:0,mode:'',sm:makeSmoother()};
   }catch(e){ return null }
 }
-function micPitch(){ mic.an.getFloatTimeDomainData(mic.buf); const r=rmsOf(mic.buf,0,1024); const f=r>0.012?yin(mic.buf,mic.c.sampleRate,0,1024,0.15):null; return f?hz2m(f):null }
+// 계산을 4분의 1로 줄이려고 두 칸씩 묶어 반으로 줄인 소리로 음높이를 찾음 (교실 태블릿·웨일북에서도 가볍게)
+function micPitch(){ mic.an.getFloatTimeDomainData(mic.buf); const b=mic.buf, d=mic.dec||(mic.dec=new Float32Array(1024));
+  for(let i=0;i<1024;i++) d[i]=(b[2*i]+b[2*i+1])*0.5;
+  const r=rmsOf(d,0,512); const f=r>0.012?yin(d,mic.c.sampleRate/2,0,512,0.15):null; return f?hz2m(f):null }
 function closeMic(){ const m=mic; mic=null; if(!m) return null; cancelAnimationFrame(m.raf); m.stream.getTracks().forEach(t=>t.stop()); try{m.c.close()}catch(e){} return m }
 $('#micBtn').addEventListener('click',async()=>{
   if(mic&&mic.mode==='free'){ const m=closeMic();
@@ -640,8 +669,9 @@ function drawKara(){
     let k=fr.length-1; while(k>0&&fr[k-1].t>=now-back) k--;
     for(;k<fr.length;k++){ const f=fr[k]; if(f.m==null){prev=null;continue}
       const sp=spans.find(s=>f.t>=s.t0&&f.t<s.t1); let m=f.m; if(sp) m+=12*Math.round((sp.m-m)/12);
-      const x=X(f.t),y=Y(m); if(prev&&f.t-prev.t<0.15){ g.strokeStyle=sp?C[cls((m-sp.m)*100)]:C.muted; g.beginPath(); g.moveTo(prev.x,prev.y); g.lineTo(x,y); g.stroke() }
-      prev={x,y,t:f.t} } }
+      const x=X(f.t),y=Y(m); if(prev&&Math.abs(m-prev.m)>1.5) prev=null;
+      if(prev&&f.t-prev.t<0.15){ g.strokeStyle=sp?C[cls((m-sp.m)*100)]:C.muted; g.beginPath(); g.moveTo(prev.x,prev.y); g.lineTo(x,y); g.stroke() }
+      prev={x,y,t:f.t,m} } }
 }
 const onTiming=()=>{ scheduleGuide(); drawKara() };
 $('#mrIn').addEventListener('change',async e=>{
