@@ -61,6 +61,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .big:hover{background:var(--brand2);border-color:var(--edge)}
 .big.rec{background:#2e1022}
 .mid{flex:0 1 200px;min-height:64px;font-size:1.2rem}
+.singing .mid,.singing .big:not(.rec){display:none}
 .link{border:0;background:none;color:var(--muted);text-decoration:underline;text-underline-offset:4px;padding-inline:8px}
 :is(button,select,textarea,input,summary):focus-visible,.filebtn:focus-within,.seg label:has(input:focus-visible){outline:3px solid var(--accent);outline-offset:2px}
 .status,.sub{margin:0;color:var(--muted)}.status:empty{display:none}.status.err{color:var(--bad);font-weight:500}
@@ -123,7 +124,7 @@ footer{text-align:center;font-size:.9rem;color:var(--muted);padding-block:4px 32
     <div class="over"><div class="legend"><span style="--c:var(--good)">정확해요</span><span style="--c:var(--flat)">낮아요</span><span style="--c:var(--sharp)">높아요</span></div><div class="mine">내 소리 <b id="liveNote">-</b></div></div>
     <canvas id="kara" aria-label="흘러가는 악보와 내 목소리"></canvas>
   </div>
-  <p id="singStatus" class="status">첫 음을 듣고 "노래 시작"을 누르세요. 넷을 센 다음부터 부르면 돼요.</p>
+  <p id="singStatus" class="status">"노래 시작"을 누르면 첫 음이 나오고, 넷을 센 다음부터 부르면 돼요.</p>
   <p id="karaStatus" class="status" hidden></p>
   <div class="go">
     <button id="startTone" class="mid">첫 음 듣기</button>
@@ -473,7 +474,8 @@ function analyze(frames,isDemo,beat){
       per[j]=fr.slice(cut,end); cut=end });
   });
   const res=sungNotes.map((n,j)=>{ const g=per[j]; const tgt=n.midi+tr+best.shift;
-    if(!g.length) return {n,tgt,cents:null,idx:[]};
+    // 스치듯 잡힌 소리(0.07초 안팎)는 부른 음으로 치지 않음
+    if(g.length<4) return {n,tgt,cents:null,idx:[]};
     let use=g; if(g.length>=5){use=g.slice(Math.floor(g.length*.25),Math.ceil(g.length*.85))}
     return {n,tgt,cents:(median(use.map(i=>P[i]))-tgt)*100,idx:g} });
   let ref=0;
@@ -495,7 +497,7 @@ function render(R){
   const rk=ok.filter(r=>Math.abs(r.cents)<=200), m2=rk.length;
   const mean=m2?rk.reduce((a,r)=>a+r.cents,0)/m2:0;
   // 흐름: 음 순서에 대한 기울기
-  let drift=0; R.reg=null; if(m2>=4){ const xs=rk.map(r=>res.indexOf(r)), ys=rk.map(r=>r.cents); const mx=xs.reduce((a,b)=>a+b)/m2,my=ys.reduce((a,b)=>a+b)/m2; let sxy=0,sxx=0; xs.forEach((x,i)=>{sxy+=(x-mx)*(ys[i]-my);sxx+=(x-mx)*(x-mx)}); const sl=sxx?sxy/sxx:0; drift=sl*(xs[m2-1]-xs[0]); R.reg={sl,b:my-sl*mx} }
+  let drift=0; R.reg=null; if(m2>=8){ const xs=rk.map(r=>res.indexOf(r)), ys=rk.map(r=>r.cents); const mx=xs.reduce((a,b)=>a+b)/m2,my=ys.reduce((a,b)=>a+b)/m2; let sxy=0,sxx=0; xs.forEach((x,i)=>{sxy+=(x-mx)*(ys[i]-my);sxx+=(x-mx)*(x-mx)}); const sl=sxx?sxy/sxx:0; drift=sl*(xs[m2-1]-xs[0]); R.reg={sl,b:my-sl*mx} }
   const q=Math.max(1,Math.floor(m2/4)); const head=m2?rk.slice(0,q).reduce((a,r)=>a+r.cents,0)/q:0, tail=m2?rk.slice(-q).reduce((a,r)=>a+r.cents,0)/q:0;
   const semi=c=>{c=Math.abs(Math.round(c)); return '약 '+c+'센트('+(c<38?'반음의 3분의 1쯤':c<63?'반음의 절반쯤':c<88?'반음에 가깝게':c<130?'반음쯤':'반음 넘게')+')'};
   let say, sub='';
@@ -581,25 +583,27 @@ function micPitch(){ mic.an.getFloatTimeDomainData(mic.buf); const b=mic.buf, d=
 function closeMic(){ const m=mic; mic=null; if(!m) return null; cancelAnimationFrame(m.raf); m.stream.getTracks().forEach(t=>t.stop()); try{m.c.close()}catch(e){} return m }
 let lastSrc='';
 function micIdle(){ $('#micBtn').textContent=mr.buf?'MR 없이 부르기':'노래 시작'; $('#micBtn').className=mr.buf?'mid':'big'; $('#liveNote').textContent='-'; busy(false) }
-function busy(on){ ['#startTone','#playMel','#songSel','#karaGo','#micBtn'].forEach(s=>{ $(s).disabled=on }) }
+function busy(on){ $('#stage .go').classList.toggle('singing',on); ['#startTone','#playMel','#songSel','#karaGo','#micBtn'].forEach(s=>{ $(s).disabled=on }) }
 function openFold(id){ $(id).open=true }
 function showResult(on){ $('#result').hidden=!on; $('#stage').hidden=on; if(!on) drawKara() }
 function songLabel(){ const t=$('#songTitle').value.trim()||'직접 넣은 악보', listed=!$('#songPick').hidden; $('#songNow').textContent=t; $('#songSel').options[0].textContent=$('#songSel').value===''?t:'직접 넣은 악보'; $('#songNow').hidden=listed }
-function finishFree(){ const m=closeMic(); micIdle(); if(!m) return; lastSrc='mic';
-  $('#singStatus').textContent='첫 음을 듣고 "노래 시작"을 누르세요. 넷을 센 다음부터 부르면 돼요.';
+function finishFree(){ const m=closeMic(); micIdle(); stopPlay(); if(!m) return; lastSrc='mic';
+  $('#singStatus').textContent='"노래 시작"을 누르면 첫 음이 나오고, 넷을 센 다음부터 부르면 돼요.';
   const from=(4-.6)*m.b; const lastT=m.frames.length?m.frames[m.frames.length-1].t:0; analyze(m.frames.filter(f=>f.t>=from),false,lastT/m.b-4); scrollTo({top:0,behavior:'smooth'}) }
 $('#micBtn').addEventListener('click',async()=>{
   if(mic&&mic.mode==='free'){ finishFree(); return }
   if(karaRun||mic) return;
   const st=$('#singStatus'); st.className='status'; st.hidden=false;
   if(!score.notes.some(n=>!n.rest)){ st.className='status err'; st.textContent='먼저 선생님 설정의 "악보 넣기"에서 멜로디를 넣어 주세요.'; return }
-  scrollTo({top:0,behavior:'smooth'}); busy(true); stopPlay(); mrHalt(); const c=ac(); mic=await openMic(false);
+  scrollTo({top:0,behavior:'smooth'}); stopPlay(); busy(true); mrHalt(); const c=ac(); mic=await openMic(false);
   if(!mic){ busy(false); st.className='status err'; st.textContent='이 화면에서는 마이크를 쓸 수 없어요. 휴대폰 녹음 앱으로 부른 뒤 아래 "녹음 파일로 확인하기"에 올려 주세요.'; openFold('#fAudio'); return }
-  const m0=mic, b=spb(); m0.mode='free'; m0.b=b; m0.t0=m0.c.currentTime; m0.heard=0;
+  const m0=mic, b=spb(); m0.mode='free'; m0.b=b; m0.heard=0;
+  // 첫 음을 먼저 들려주고 나서 넷을 셈
+  const pre=1.6, first=score.notes.find(n=>!n.rest); m0.t0=m0.c.currentTime+pre; tone(first.midi+getTr(),c.currentTime+.05,1.2);
   // 넷 세기: 노래가 시작되면 소리를 내지 않아 마이크에 섞이지 않음
-  for(let i=0;i<4;i++) tone(i?84:91,c.currentTime+i*b+.02,.07,.25);
+  for(let i=0;i<4;i++) tone(i?84:91,c.currentTime+pre+i*b+.02,.07,.25);
   $('#micBtn').disabled=false; $('#micBtn').textContent='다 불렀어요'; $('#micBtn').className='big rec';
-  st.textContent='넷을 세고 나서 부르세요. 다 부르면 결과가 나와요.';
+  st.textContent='첫 음을 듣고, 넷을 센 다음 부르세요. 다 부르면 결과가 나와요.';
   const end=(4+score.beats)*b;
   const loop=()=>{ if(mic!==m0) return; const t=m0.c.currentTime-m0.t0, m=m0.sm(micPitch()); m0.frames.push({t,m}); if(m!=null) m0.heard=t; updateLive(m); drawKara();
     // 느리게 불러도 끊기지 않게, 악보가 끝나고 2초 조용해지면 마침
@@ -678,7 +682,7 @@ function clock(){ const b=spb();
 function drawKara(){
   if(mr.buf){ const t=mrNow(); $('#mrTime').textContent=fmt(t)+' / '+fmt(mr.buf.duration); if(mr.playing) $('#mrSeek').value=t.toFixed(1) }
   const cv=$('#kara'), w=cv.parentElement.clientWidth; if(!w) return;
-  const h=Math.round(Math.max(320,Math.min(480,innerHeight*.5))), g=sizeCv(cv,w,h), {now,off,b,run,count}=clock();
+  const h=Math.round(Math.max(230,Math.min(480,innerHeight-(w<560?400:320)))), g=sizeCv(cv,w,h), {now,off,b,run,count}=clock();
   const notes=score.notes.filter(n=>!n.rest);
   const C={line:css('--line'),target:css('--target'),accent:css('--accent'),aink:css('--accent-ink'),ink:css('--ink'),muted:css('--muted'),gold:css('--gold'),good:css('--good'),flat:css('--flat'),sharp:css('--sharp'),bad:css('--bad')};
   if(!notes.length){ g.fillStyle=C.muted; g.font='20px '+css('--f-body'); g.textAlign='center'; g.fillText('노래를 고르면 여기에 흘러가요.',w/2,h/2); return }
@@ -705,7 +709,7 @@ function drawKara(){
     if(prev&&now-prev.t<.12){ g.fillStyle=C.gold; g.strokeStyle=C.ink; g.lineWidth=3; g.beginPath(); g.arc(px,prev.y,10,0,7); g.fill(); g.stroke() } }
   // 계이름은 목소리 선 위에 적어 가려지지 않게 함
   g.font=font; g.textAlign='center'; g.lineJoin='round'; g.lineWidth=6; tags.forEach(t=>{ g.strokeStyle=t[3]?C.accent:C.target; g.fillStyle=t[3]?C.aink:C.ink; g.strokeText(t[0],t[1],t[2]); g.fillText(t[0],t[1],t[2]) });
-  if(run&&now<off){ const left=(off-now)/b; g.fillStyle=C.accent; g.textAlign='center'; g.font=(count?90:34)+'px '+css('--f-display'); g.fillText(count?String(Math.max(1,Math.min(4,5-Math.ceil(left)))):'노래 시작까지 '+Math.ceil(off-now)+'초',count?px/2:w/2,count?h*.55:top+6) }
+  if(run&&now<off){ const left=(off-now)/b; g.fillStyle=C.accent; g.textAlign='center'; const wait=count&&now<0; g.font=(wait?44:count?90:34)+'px '+css('--f-display'); g.fillText(wait?'첫 음':count?String(Math.max(1,Math.min(4,5-Math.ceil(left)))):'노래 시작까지 '+Math.ceil(off-now)+'초',count?px/2:w/2,count?h*.55:top+6) }
 }
 const onTiming=()=>{ scheduleGuide(); drawKara() };
 $('#mrIn').addEventListener('change',async e=>{
@@ -801,7 +805,7 @@ refreshScore();
 const withScore=fn=>{ const keep=score; if(lastIsDemo) score=parseScore(TWINKLE); try{fn()}finally{score=keep} };
 $('#demoBtn').addEventListener('click',()=>{ const T=$('#transpose'), t=T.value, md=document.querySelector('input[name=mode][value=abs]'), was=document.querySelector('input[name=mode]:checked'); T.value=0; md.checked=true; lastIsDemo=true;
   withScore(()=>analyze(demoFrames(),true)); T.value=t; was.checked=true; lastFrames=null; lastSrc='demo'; scrollTo({top:0,behavior:'smooth'}) });
-$('#again').addEventListener('click',()=>{ showResult(false); scrollTo({top:0}); if(lastSrc==='mic') $('#micBtn').click(); else if(lastSrc==='mr'&&mr.buf) $('#karaGo').click() });
+$('#again').addEventListener('click',()=>{ showResult(false); scrollTo({top:0}) });
 $('#otherSong').addEventListener('click',()=>{ showResult(false); scrollTo({top:0}); const s=$('#songSel'); s.focus(); try{s.showPicker()}catch(e){} });
 $('#keyFix').addEventListener('click',()=>{ const T=$('#transpose'); T.value=$('#keyFix').dataset.tr; T.dispatchEvent(new Event('input')) });
 document.querySelectorAll('details').forEach(d=>d.addEventListener('toggle',()=>{ if(d.open) redraw() }));
