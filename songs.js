@@ -23,5 +23,18 @@ G4 G4 F4 F4 E4 E4 D4:2 G4 G4 F4 F4 E4 E4 D4:2
 C4 C4 G4 G4 A4 A4 G4:2 F4 F4 E4 E4 D4 D4 C4:2
 `
   },
+  {
+    title: "나비야",
+    bpm: 110,
+    transpose: 0,
+    offset: 0,
+    mr: "",
+    notes: `
+G4 E4 E4:2 F4 D4 D4:2 C4 D4 E4 F4 G4 G4 G4:2
+G4 E4 E4 E4 F4 D4 D4:2 C4 E4 G4 G4 E4 E4 E4:2
+D4 D4 D4 D4 D4 E4 F4:2 E4 E4 E4 E4 E4 F4 G4:2
+G4 E4 E4:2 F4 D4 D4:2 C4 E4 G4 G4 E4 E4 E4:2
+`
+  },
 
 ];
