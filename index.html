@@ -151,6 +151,7 @@ footer{text-align:center;font-size:.9rem;color:var(--muted);padding-block:4px 32
   <button id="keyFix" class="mid" hidden></button>
   <div class="lane"><canvas id="roll" aria-label="악보와 내 노래 비교"></canvas></div>
   <div class="legend"><span style="--c:var(--good)">정확해요</span><span style="--c:var(--flat)">낮아요</span><span style="--c:var(--sharp)">높아요</span><span style="--c:var(--bad)">많이 벗어났어요</span></div>
+  <p class="sub">선이 칸 안에 있으면 정확, 칸 아래면 낮게, 칸 위면 높게 부른 거예요.</p>
   <div class="go"><button id="again" class="big">다시 부르기</button><button id="otherSong" class="mid" hidden>다른 노래 고르기</button></div>
   <details id="fDetail"><summary>자세히 보기</summary><div class="fold">
     <div class="row"><span class="lbl">판정 기준</span>
@@ -285,7 +286,7 @@ C4:1 C4:1 G4:1 G4:1 | A4:1 A4:1 G4:2 | F4:1 F4:1 E4:1 E4:1 | D4:1 D4:1 C4:2
 </section>
 </main>
 <dialog id="qrDlg" aria-label="QR 크게 보기"><div id="qrLarge" class="qr"></div><p id="qrTitle"></p><button id="qrClose" class="mid">닫기</button></dialog>
-<footer class="in">노래첵! Sing-Check! · 1.1.1 · 만든 사람 음악적체육인<br>마이크 소리와 녹음은 이 기기 안에서만 처리되고 저장되지 않아요.</footer>
+<footer class="in">노래첵! Sing-Check! · 1.1.2 · 만든 사람 음악적체육인<br>마이크 소리와 녹음은 이 기기 안에서만 처리되고 저장되지 않아요.</footer>
 
 <script>
 (function(){
@@ -550,6 +551,8 @@ function render(R){
 function pill(g,x,y,w,h){ const r=Math.min(h/2,w/2); g.beginPath(); if(g.roundRect) g.roundRect(x,y,w,h,r); else g.rect(x,y,w,h); g.fill() }
 function sizeCv(cv,w,h){ const dpr=Math.min(2,window.devicePixelRatio||1), W=Math.round(w*dpr), H=Math.round(h*dpr); if(cv.width!==W||cv.height!==H){cv.width=W;cv.height=H;cv.style.width=w+'px';cv.style.height=h+'px'}
   const g=cv.getContext('2d'); g.setTransform(dpr,0,0,dpr,0,0); g.clearRect(0,0,w,h); return g }
+// 음에서 벗어난 만큼 선을 띄우는 거리(px). 칸 안 = 정확(±TOL), 칸 밖 = 벗어남이 되도록 채점과 맞춤. 많이 벗어나면 실제 음 높이(rh=반음 높이)로
+function lift(c,bh,lw,rh,gap){ const a=Math.abs(c)/TOL, inn=bh/2-lw/2-1; const d=a<=1?inn*a:inn+(gap?lw+1:0)+Math.min(a-1,1.5)*bh*.3; return Math.sign(c)*Math.max(d,a<=1?0:Math.abs(c)/100*rh) }
 // 악보처럼 여러 줄로 나눠 그림
 function drawRoll(cv,sc,R){
   const w=cv.parentElement.clientWidth; if(!w) return;
@@ -570,10 +573,10 @@ function drawRoll(cv,sc,R){
   const tagAll=()=>{ g.font='16px '+FD; g.textAlign='center'; g.textBaseline='middle'; g.lineWidth=5; g.lineJoin='round'; g.strokeStyle=CT; g.fillStyle=css('--ink'); tags.forEach(t=>{ if(R) g.strokeText(t[0],t[1],t[2]+1); g.fillText(t[0],t[1],t[2]+1) }) };
   if(!R){ tagAll(); return }
   g.lineWidth=5; g.lineCap='round'; g.lineJoin='round';
-  R.res.forEach(r=>{ if(r.idx.length<2) return; const K=r.idx.length, off=R.mode==='rel'?R.ref/100:0, med=median(r.idx.map(i=>R.P[i]));
+  R.res.forEach(r=>{ if(r.idx.length<2) return; const K=r.idx.length, y0=lift(r.cents,bh,5,rh,true), med=median(r.idx.map(i=>R.P[i]));
     const a=Math.floor(K*.08), b=Math.ceil(K*.92); g.strokeStyle=css(COLOR[cls(r.cents)]); g.beginPath(); let on=false, pk=-1;
     for(let q=a;q<b;q++){ const v=R.P[r.idx[q]]; if(Math.abs(v-med)>0.8){on=false;continue}
-      const bt=r.n.start+r.n.d*((q+.5)/K)*.96, k=Math.floor(bt/bpr), x=L+(bt-k*bpr)*bw, y=Y(Math.max(lo-.8,Math.min(hi+.8,v-off)),k); if(k!==pk){on=false;pk=k}
+      const bt=r.n.start+r.n.d*((q+.5)/K)*.96, k=Math.floor(bt/bpr), x=L+(bt-k*bpr)*bw, yy=Y(r.n.midi+sh,k)-y0-Math.max(-3,Math.min(3,(v-med)*rh)), y=Math.max(k*rowH+4,Math.min((k+1)*rowH-4,yy)); if(k!==pk){on=false;pk=k}
       on?g.lineTo(x,y):g.moveTo(x,y); on=true }
     g.stroke() });
   tagAll();
@@ -721,14 +724,16 @@ function drawKara(){
     if(x1-x0>18) tags.push([mKor(s.k),(x0+x1)/2,Y(s.m)+1,act]) });
   g.strokeStyle=C.muted; g.globalAlpha=.55; g.lineWidth=2.5; g.beginPath(); g.moveTo(px,top-14); g.lineTo(px,h); g.stroke(); g.globalAlpha=1;
   g.fillStyle=C.gold; g.beginPath(); g.arc(px,top-14,7,0,7); g.fill();
-  if(mic&&mic.mode){ const fr=mic.frames, half=bh/2-4; let prev=null; g.lineWidth=8; g.lineCap='round';
+  if(mic&&mic.mode){ const fr=mic.frames; let prev=null, es=null, ed=0; g.lineWidth=8; g.lineCap='round';
     let k=fr.length-1; while(k>0&&fr[k-1].t>=now-back) k--;
     let j=spans.findIndex(s=>k<0||s.t1>(fr[k]?fr[k].t:0)); if(j<0) j=spans.length;
     for(k=Math.max(0,k);k<fr.length;k++){ const f=fr[k]; if(f.m==null){prev=null;continue}
       while(j<spans.length&&spans[j].t1<=f.t) j++; const fold=s=>f.m+12*Math.round((s.m-f.m)/12), cand=[j,j-1,j+1].map(q=>spans[q]).filter(s=>s&&f.t>s.t0-.4*b&&f.t<s.t1+.4*b), sp=cand.sort((p,q)=>Math.abs(fold(p)-p.m)-Math.abs(fold(q)-q.m))[0]||null, near=sp||spans[Math.min(j,spans.length-1)];
-      const m=f.m+12*Math.round((near.m-f.m)/12), x=X(f.t), y=Math.max(top-6,Math.min(h-8,Y(m)));
+      const m=f.m+12*Math.round((near.m-f.m)/12), x=X(f.t); let d=(m-near.m)*100;
+      if(sp){ ed=es===sp&&prev&&Math.abs(d-ed)<150?ed+(d-ed)*.35:d; es=sp; d=ed } else es=null;
+      const y=Math.max(top-6,Math.min(h-8,sp?Y(sp.m)-lift(d,bh,8,rh,false):Y(m)));
       if(prev&&Math.abs(m-prev.m)>1.5) prev=null;
-      if(prev&&f.t-prev.t<0.15){ g.strokeStyle=sp?C[cls((m-sp.m)*100)]:C.muted; g.beginPath(); g.moveTo(prev.x,prev.y); g.lineTo(x,y); g.stroke() }
+      if(prev&&f.t-prev.t<0.15){ g.strokeStyle=sp?C[cls(d)]:C.muted; g.beginPath(); g.moveTo(prev.x,prev.y); g.lineTo(x,y); g.stroke() }
       prev={x,y,t:f.t,m} }
     if(prev&&now-prev.t<.12){ g.fillStyle=C.gold; g.strokeStyle=C.ink; g.lineWidth=3; g.beginPath(); g.arc(px,prev.y,10,0,7); g.fill(); g.stroke() } }
   // 계이름은 목소리 선 위에 적어 가려지지 않게 함
