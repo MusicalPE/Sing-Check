@@ -149,6 +149,11 @@ footer{text-align:center;font-size:.9rem;color:var(--muted);padding-block:4px 32
   <div id="verdict"></div>
   <p id="saySub" class="sub"></p>
   <button id="keyFix" class="mid" hidden></button>
+  <div id="cmpRow" class="row"><span class="lbl">비교 기준</span>
+    <div class="seg" role="radiogroup" aria-label="비교 기준">
+      <label><input type="radio" name="cmp" value="abs" checked>악보 음높이</label>
+      <label><input type="radio" name="cmp" value="rel">처음 부른 음</label>
+    </div></div>
   <div class="lane"><canvas id="roll" aria-label="악보와 내 노래 비교"></canvas></div>
   <div class="legend"><span style="--c:var(--good)">정확해요</span><span style="--c:var(--flat)">낮아요</span><span style="--c:var(--sharp)">높아요</span><span style="--c:var(--bad)">많이 벗어났어요</span></div>
   <p class="sub">선이 칸 안에 있으면 정확, 칸 아래면 낮게, 칸 위면 높게 부른 거예요.</p>
@@ -286,7 +291,7 @@ C4:1 C4:1 G4:1 G4:1 | A4:1 A4:1 G4:2 | F4:1 F4:1 E4:1 E4:1 | D4:1 D4:1 C4:2
 </section>
 </main>
 <dialog id="qrDlg" aria-label="QR 크게 보기"><div id="qrLarge" class="qr"></div><p id="qrTitle"></p><button id="qrClose" class="mid">닫기</button></dialog>
-<footer class="in">노래첵! Sing-Check! · 1.1.2 · 만든 사람 음악적체육인<br>마이크 소리와 녹음은 이 기기 안에서만 처리되고 저장되지 않아요.</footer>
+<footer class="in">노래첵! Sing-Check! · 1.2.0 · 만든 사람 음악적체육인<br>마이크 소리와 녹음은 이 기기 안에서만 처리되고 저장되지 않아요.</footer>
 
 <script>
 (function(){
@@ -526,7 +531,7 @@ function render(R){
   const q=Math.max(1,Math.floor(m2/4)); const head=m2?rk.slice(0,q).reduce((a,r)=>a+r.cents,0)/q:0, tail=m2?rk.slice(-q).reduce((a,r)=>a+r.cents,0)/q:0;
   const semi=c=>{c=Math.abs(Math.round(c)); return '약 '+c+'센트('+(c<38?'반음의 3분의 1쯤':c<63?'반음의 절반쯤':c<88?'반음에 가깝게':c<130?'반음쯤':'반음 넘게')+')'};
   let say, sub='';
-  $('#keyFix').hidden=!R.keyHint;
+  $('#keyFix').hidden=!R.keyHint; $('#cmpRow').hidden=lastIsDemo;
   if(R.keyHint){ const k=R.keyHint, nt=(R.tr||0)+k;
     say='악보보다 약 '+Math.abs(k)+'반음 '+(k>0?'높게':'낮게')+' 부른 것 같아요.'; sub='아래 단추를 누르면 부른 높이에 맞춰 다시 볼 수 있어요.';
     $('#keyFix').textContent='부른 높이에 맞춰 다시 보기'; $('#keyFix').dataset.tr=nt }
@@ -660,8 +665,11 @@ $('#audioIn').addEventListener('change',async e=>{
   }catch(err){ st.className='status err'; st.textContent='이 녹음 파일을 열지 못했어요. m4a, mp3, wav 파일로 다시 올려 주세요.' }
 });
 document.querySelectorAll('input[name=mode]').forEach(r=>r.addEventListener('change',()=>{
-  $('#modeHelp').textContent=r.value==='abs'&&r.checked?'첫 음을 듣고 악보 조 그대로 불렀다면 이쪽. 한 옥타브 낮게 불러도 알아서 맞춰요.':'반주 없이 아무 높이에서 시작했다면 이쪽. 처음 몇 음을 기준으로 점점 떨어지는지만 봐요.';
   reAnalyze() }));
+// 결과 화면의 비교 기준 = 선생님 설정의 비교 방식 (한쪽을 바꾸면 같이 바뀜)
+function syncCmp(){ const v=document.querySelector('input[name=mode]:checked').value; document.querySelector('input[name=cmp][value='+v+']').checked=true; $('#modeHelp').textContent=v==='abs'?'첫 음을 듣고 악보 조 그대로 불렀다면 이쪽. 한 옥타브 낮게 불러도 알아서 맞춰요.':'반주 없이 아무 높이에서 시작했다면 이쪽. 처음 몇 음을 기준으로 점점 떨어지는지만 봐요.' }
+document.querySelectorAll('input[name=cmp]').forEach(r=>r.addEventListener('change',()=>{ if(!r.checked) return; const m=document.querySelector('input[name=mode][value='+r.value+']'); m.checked=true; m.dispatchEvent(new Event('change')) }));
+document.querySelectorAll('input[name=mode]').forEach(r=>r.addEventListener('change',()=>{ syncCmp(); try{localStorage.setItem('pk-mode',document.querySelector('input[name=mode]:checked').value)}catch(e){} drawKara() }));
 function reAnalyze(){ if(lastFrames&&!lastIsDemo&&!$('#result').hidden) analyze(lastFrames,false) }
 
 /* ---------- MR ---------- */
@@ -706,6 +714,17 @@ function clock(){ const b=spb();
   if(mel) return {now:4*mel.b+ac().currentTime-mel.t0,off:4*mel.b,b:mel.b,run:true};
   if(mr.buf) return {now:mrNow(),off:mrOff(),b,run:mr.playing};
   return {now:2.5*b,off:4*b,b,run:false} }
+// '처음 부른 음' 기준일 때: 처음 6박 동안 부른 소리가 악보와 가장 잘 맞는 높이 차이를 찾아 뺌 (박자가 조금 어긋나도 됨)
+function liveRef(fr,spans,b){ if(document.querySelector('input[name=mode]:checked').value!=='rel'||!spans.length) return 0;
+  const c=mic.rf||(mic.rf={n:0,v:0,end:null}); if(c.done||fr.length-c.n<12) return c.v; c.n=fr.length;
+  const s0=fr.find(f=>f.m!=null&&f.t>spans[0].t0-.5*b); if(!s0) return c.v; const end=s0.t+6*b; if(fr[fr.length-1].t>end) c.done=true;
+  const near=spans.filter(s=>s.t0<end+b), list=[];
+  for(const f of fr){ if(f.m==null||f.t<s0.t||f.t>end) continue; const q=near.filter(s=>f.t>s.t0-.6*b&&f.t<s.t1+.6*b).map(s=>[f.m-s.m,f.t>=s.t0&&f.t<s.t1?1:.6]); if(q.length) list.push(q) }
+  if(list.length<4) return c.v;
+  const at=(d,r)=>{ d-=r; return d-12*Math.round(d/12) }; let bs=-1, br=0;
+  for(let k=0;k<=120;k++){ const r=(k%2?-1:1)*Math.ceil(k/2)*.1; let s=0; for(const q of list){ let m=0; for(const [d,w] of q) m=Math.max(m,w*(1-Math.abs(at(d,r))/.5)); s+=m } if(s>bs+1e-6){bs=s;br=r} }
+  const v=[]; for(const q of list) for(const [d,w] of q) if(w===1&&Math.abs(at(d,br))<.5) v.push(at(d,br));
+  return c.v=br+(v.length?median(v):0) }
 function drawKara(){
   if(mr.buf){ const t=mrNow(); $('#mrTime').textContent=fmt(t)+' / '+fmt(mr.buf.duration); if(mr.playing) $('#mrSeek').value=t.toFixed(1) }
   const cv=$('#kara'), w=cv.parentElement.clientWidth; if(!w) return;
@@ -724,10 +743,10 @@ function drawKara(){
     if(x1-x0>18) tags.push([mKor(s.k),(x0+x1)/2,Y(s.m)+1,act]) });
   g.strokeStyle=C.muted; g.globalAlpha=.55; g.lineWidth=2.5; g.beginPath(); g.moveTo(px,top-14); g.lineTo(px,h); g.stroke(); g.globalAlpha=1;
   g.fillStyle=C.gold; g.beginPath(); g.arc(px,top-14,7,0,7); g.fill();
-  if(mic&&mic.mode){ const fr=mic.frames; let prev=null, es=null, ed=0; g.lineWidth=8; g.lineCap='round';
+  if(mic&&mic.mode){ const fr=mic.frames, rf=liveRef(fr,spans,b); let prev=null, es=null, ed=0; g.lineWidth=8; g.lineCap='round';
     let k=fr.length-1; while(k>0&&fr[k-1].t>=now-back) k--;
     let j=spans.findIndex(s=>k<0||s.t1>(fr[k]?fr[k].t:0)); if(j<0) j=spans.length;
-    for(k=Math.max(0,k);k<fr.length;k++){ const f=fr[k]; if(f.m==null){prev=null;continue}
+    for(k=Math.max(0,k);k<fr.length;k++){ const f0=fr[k]; if(f0.m==null){prev=null;continue} const f={t:f0.t,m:f0.m-rf};
       while(j<spans.length&&spans[j].t1<=f.t) j++; const fold=s=>f.m+12*Math.round((s.m-f.m)/12), cand=[j,j-1,j+1].map(q=>spans[q]).filter(s=>s&&f.t>s.t0-.4*b&&f.t<s.t1+.4*b), sp=cand.sort((p,q)=>Math.abs(fold(p)-p.m)-Math.abs(fold(q)-q.m))[0]||null, near=sp||spans[Math.min(j,spans.length-1)];
       const m=f.m+12*Math.round((near.m-f.m)/12), x=X(f.t); let d=(m-near.m)*100;
       if(sp){ ed=es===sp&&prev&&Math.abs(d-ed)<150?ed+(d-ed)*.35:d; es=sp; d=ed } else es=null;
@@ -896,6 +915,7 @@ function demoFrames(){ const sc=parseScore(TWINKLE), beat=60/90, out=[]; let t=0
   return out }
 
 /* ---------- 시작 ---------- */
+try{ if(localStorage.getItem('pk-mode')==='rel') document.querySelector('input[name=mode][value=rel]').checked=true }catch(e){} syncCmp();
 let saved=null, savedT=null; try{saved=localStorage.getItem('pk-score'); savedT=localStorage.getItem('pk-title')}catch(e){}
 const own=saved&&saved.trim()&&saved!==TWINKLE;
 $('#scoreText').value=own?saved:TWINKLE; $('#songTitle').value=own?(savedT||''):'작은 별';
