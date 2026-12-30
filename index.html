@@ -120,7 +120,7 @@ footer{text-align:center;font-size:.9rem;color:var(--muted);padding-block:4px 32
 @media(max-width:560px){
   body{padding-bottom:calc(104px + env(safe-area-inset-bottom,0px))}
   body:not([data-tab="sing"]) :is(header,#stage,#result,#sharedNote,#kakao),body[data-tab="sing"] #teacher,body[data-tab="songs"] #teacher,body:not([data-tab="set"]) footer{display:none!important}
-  body[data-tab="send"] #teacher>:not(#fShare),body[data-tab="score"] #teacher>:not(#fScore,#fMr),body[data-tab="set"] #teacher>:not(#fTune,#fAudio,.thead){display:none}
+  body[data-tab="send"] #teacher>:not(#fShare),body[data-tab="score"] #teacher>:not(#fScore,#fMr),body[data-tab="set"] #teacher>:not(#fApp,#fTune,#fAudio,.thead){display:none}
   header{background:none;border:0}header .in{min-height:0;padding-block:12px 0;justify-content:center}.logo{width:38px;height:38px;border-radius:10px}#songNow,#songPick{display:none!important}
   main{padding-block:12px 16px;gap:14px}#stage{gap:12px}
   #songCard{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:var(--surface);border:2px solid var(--line);border-radius:18px;padding:8px 14px;min-height:62px}
@@ -212,6 +212,11 @@ footer{text-align:center;font-size:.9rem;color:var(--muted);padding-block:4px 32
 
 <section id="teacher" aria-labelledby="h1">
   <div class="thead"><h2 id="h1">선생님 설정</h2><a id="goHome" class="link" href="./" hidden>처음 화면으로</a><button id="demoBtn" class="link">결과 예시 보기</button></div>
+  <details id="fApp" hidden><summary>앱으로 받기</summary><div class="fold">
+    <p class="sub">홈 화면에 노래첵! 아이콘이 생겨서 앱처럼 바로 열려요. 한 번 연 뒤에는 인터넷이 끊겨도 기본 노래를 부를 수 있어요.</p>
+    <button id="appGo" class="act" hidden>노래첵! 받기</button>
+    <p id="appHow" class="lbl"></p>
+  </div></details>
   <details id="fShare"><summary>학생에게 보내기 (링크 · QR)</summary><div class="fold">
     <p class="sub">노래를 링크에 담아 보내면, 학생이 집에서도 눌러서 바로 불러요. 로그인은 필요 없어요.</p>
     <div class="row"><button id="bagAdd" class="act">지금 노래 담기</button><span id="bagStatus" class="sub" aria-live="polite">여러 곡을 담으면 링크 하나로 함께 보내져요.</span></div>
@@ -340,7 +345,7 @@ C4:1 C4:1 G4:1 G4:1 | A4:1 A4:1 G4:2 | F4:1 F4:1 E4:1 E4:1 | D4:1 D4:1 C4:2
 <div class="legend"><span class="lg1">처음 부른 선</span><span class="lg2" id="rtLg2" hidden>다시 부른 선</span></div>
 <p id="rtStatus" class="status" aria-live="polite"></p>
 <div class="go"><button id="rtGo" class="big">듣고 다시 부르기</button><button id="rtHear" class="mid">소리만 듣기</button><button id="rtClose" class="mid">다른 음 고르기</button></div></dialog>
-<footer class="in">노래첵! Sing-Check! · 1.4.0 · 만든 사람 음악적체육인<br>마이크 소리와 녹음은 이 기기 안에서만 처리되고 저장되지 않아요.</footer>
+<footer class="in">노래첵! Sing-Check! · 1.5.0 · 만든 사람 음악적체육인<br>마이크 소리와 녹음은 이 기기 안에서만 처리되고 저장되지 않아요.</footer>
 
 <script>
 (function(){
@@ -677,7 +682,7 @@ function micIdle(){ $('#micBtn').textContent=mr.buf?'MR 없이 부르기':'노�
 function busy(on){ $('#stage .go').classList.toggle('singing',on); document.body.classList.toggle('singing-now',on); ['#startTone','#playMel','#songSel','#songCard','#karaGo','#micBtn'].forEach(s=>{ $(s).disabled=on }) }
 function openFold(id,go){ $(id).open=true; if(go) setTab(FOLD_TAB[id]) }
 /* 휴대폰 아래 탭 (넓은 화면에서는 탭 줄이 숨고 예전처럼 한 화면) */
-const PHONE=matchMedia('(max-width:560px)'), FOLD_TAB={'#fShare':'send','#fScore':'score','#fMr':'score','#fTune':'set','#fAudio':'set'};
+const PHONE=matchMedia('(max-width:560px)'), FOLD_TAB={'#fShare':'send','#fScore':'score','#fMr':'score','#fApp':'set','#fTune':'set','#fAudio':'set'};
 function setTab(t){ if(document.body.dataset.tab===t) return; if(document.body.dataset.tab==='sing') stopPlay();
   document.body.dataset.tab=t; document.querySelectorAll('.tabbar button').forEach(b=>{ if(b.dataset.tab===t) b.setAttribute('aria-current','page'); else b.removeAttribute('aria-current') });
   if(PHONE.matches){ Object.keys(FOLD_TAB).forEach(k=>{ if(FOLD_TAB[k]===t&&!$(k).hidden) $(k).open=true }); scrollTo(0,0) } if(t==='songs') drawSongs(); redraw() }
@@ -952,6 +957,18 @@ $('#qrClose').addEventListener('click',()=>$('#qrDlg').close());
 $('#fShare').addEventListener('toggle',()=>{ if($('#fShare').open) drawBag() });
 // 카카오톡 안의 브라우저는 마이크를 막는 일이 있어 기본 인터넷 앱으로 여는 단추를 보여 줌
 if(/KAKAOTALK/i.test(navigator.userAgent)){ $('#kakao').hidden=false; $('#kakaoOut').addEventListener('click',()=>{ location.href='kakaotalk://web/openExternal?url='+encodeURIComponent(location.href) }) }
+/* ---------- 앱으로 받기 ---------- */
+// 학생이 받은 링크에서는 숨김: 설치한 앱은 첫 화면으로 열려서 선생님이 보낸 노래가 보이지 않음
+if(!IN_CLAUDE){
+  if('serviceWorker' in navigator&&location.protocol!=='file:') navigator.serviceWorker.register('sw.js').catch(()=>{});
+  const UA=navigator.userAgent, IOS=/iPhone|iPad|iPod/.test(UA)||(/Macintosh/.test(UA)&&navigator.maxTouchPoints>1), APP=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+  let ask=null; const how=t=>{ $('#appHow').textContent=t };
+  if(!SHARED&&!APP) $('#fApp').hidden=false;
+  how(/KAKAOTALK/i.test(UA)?'카카오톡 안에서는 받을 수 없어요. 먼저 "인터넷 앱으로 열기"를 눌러 주세요.':IOS?'사파리에서 공유 단추를 누르고 "홈 화면에 추가"를 고르세요.':/SamsungBrowser/.test(UA)?'삼성 인터넷 메뉴에서 "현재 페이지 추가"를 누르고 "홈 화면"을 고르세요.':/Android/.test(UA)?'브라우저 메뉴(점 세 개)에서 "홈 화면에 추가"나 "앱 설치"를 누르세요.':'주소창 오른쪽의 설치 아이콘이나 브라우저 메뉴의 "앱 설치"를 누르세요.');
+  addEventListener('beforeinstallprompt',e=>{ e.preventDefault(); ask=e; $('#appGo').hidden=false; how('') });
+  $('#appGo').addEventListener('click',async()=>{ if(!ask) return; const a=ask; ask=null; $('#appGo').hidden=true; a.prompt(); let r={}; try{ r=await a.userChoice }catch(e){} how(r.outcome==='accepted'?'받는 중이에요. 잠시 뒤 홈 화면을 확인해 주세요.':'다음에 받으려면 새로고침한 뒤 다시 눌러 주세요.') });
+  addEventListener('appinstalled',()=>{ $('#appGo').hidden=true; how('받았어요. 이제 홈 화면에서 노래첵!을 열어 보세요.') });
+}
 function initSongs(){ const L=Array.isArray(window.SONGS)?window.SONGS:[]; if(!L.length) return; const sel=$('#songSel');
   L.forEach((sg,i)=>{ const o=document.createElement('option'); o.value=String(i); o.textContent=sg.title||('곡 '+(i+1)); sel.appendChild(o) });
   $('#songPick').hidden=false; $('#otherSong').hidden=L.length<2;
